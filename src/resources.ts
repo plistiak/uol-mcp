@@ -19,7 +19,7 @@ ${INSTRUCTIONS}
 | Find an issued / received invoice | search_sales_invoices / search_purchase_invoices |
 | Invoice lines, VAT breakdown, payments | get_sales_invoice / get_purchase_invoice |
 | Invoice PDF or ISDOC | export_sales_invoice |
-| Bank balance | get_bank_balances (monthly snapshots, quote as_of) |
+| Bank balance | get_bank_balances (quote record date and last update separately) |
 | Documents waiting for the accountant | list_uploaded_documents (state=unprocessed) |
 | Customer / supplier details, IČO, DIČ, IBAN | search_contacts / get_contact |
 | Currencies, departments, contracts, own bank accounts | list_codebook |
@@ -36,7 +36,7 @@ Class 5 = náklady (expenses), class 6 = výnosy (revenue). Common ones: 501 mat
 
 ## Limits worth knowing
 
-- Bank balances are opening balances on the 1st of each month, not live figures.
+- Bank balances are opening-balance records, not live available balances; dates may vary by bank integration. Quote the formal as_of date separately from updated_at (oldest_updated_at for totals).
 - VAT for a period without UOL's closing document is an estimate from invoices.
 - Received invoices carry no payment status in the API.
 - Files are saved on the machine running uol-mcp, not uploaded anywhere.

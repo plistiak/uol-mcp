@@ -39,6 +39,34 @@ describe('periods', () => {
   });
 });
 
+// A next-month opening balance can be updated today, alongside a mid-month record.
+const rollingBankBalances = [
+  {
+    bank_account_id: 'fio_eur',
+    date: '2026-12-01',
+    opening_balance: '12345.67',
+    currency: { currency_id: 'EUR' },
+    locked: false,
+    updated_at: '2026-11-04T18:15:00+01:00',
+  },
+  {
+    bank_account_id: 'tatra_eur',
+    date: '2026-11-04',
+    opening_balance: '2345.67',
+    currency: { currency_id: 'EUR' },
+    locked: true,
+    updated_at: '2026-11-04T09:05:00+01:00',
+  },
+  {
+    bank_account_id: 'fio_eur',
+    date: '2026-11-01',
+    opening_balance: '10000.00',
+    currency: { currency_id: 'EUR' },
+    locked: true,
+    updated_at: '2026-11-02T08:00:00+01:00',
+  },
+];
+
 describe('bank balances', () => {
   it('keeps the newest snapshot per account and sums per currency only', () => {
     // arrange
@@ -55,9 +83,51 @@ describe('bank balances', () => {
       ['fio_czk', 5000, '2026-10-01'],
     ]);
     expect(totals).toEqual([
-      { currency: 'CZK', total: 105000.5, accounts: 2, as_of: '2026-11-01', oldest_snapshot: '2026-10-01' },
-      { currency: 'EUR', total: 1000, accounts: 1, as_of: '2026-11-01', oldest_snapshot: '2026-11-01' },
+      { currency: 'CZK', total: 105000.5, accounts: 2, as_of: '2026-11-01', oldest_snapshot: '2026-10-01', oldest_updated_at: null },
+      { currency: 'EUR', total: 1000, accounts: 1, as_of: '2026-11-01', oldest_snapshot: '2026-11-01', oldest_updated_at: null },
     ]);
+  });
+
+  it('keeps rolling next-month and mid-month balances with their actual update times', () => {
+    const accounts = latestBalances(rollingBankBalances);
+
+    expect(accounts).toEqual([
+      {
+        bank_account_id: 'fio_eur',
+        currency: 'EUR',
+        balance: 12345.67,
+        as_of: '2026-12-01',
+        updated_at: '2026-11-04T18:15:00+01:00',
+      },
+      {
+        bank_account_id: 'tatra_eur',
+        currency: 'EUR',
+        balance: 2345.67,
+        as_of: '2026-11-04',
+        updated_at: '2026-11-04T09:05:00+01:00',
+      },
+    ]);
+    expect(balancesByCurrency(accounts)).toEqual([
+      {
+        currency: 'EUR',
+        total: 14691.34,
+        accounts: 2,
+        as_of: '2026-12-01',
+        oldest_snapshot: '2026-11-04',
+        oldest_updated_at: '2026-11-04T09:05:00+01:00',
+      },
+    ]);
+  });
+
+  it('compares update times across UTC offsets and reports unknown freshness for incomplete timestamps', () => {
+    const accounts = latestBalances(rollingBankBalances);
+    const [fio, tatra] = accounts;
+    const shifted = { ...fio!, updated_at: '2026-11-04T10:00:00+03:00' };
+
+    // 10:00+03:00 is earlier than 09:05+01:00.
+    expect(balancesByCurrency([shifted, tatra!])[0]?.oldest_updated_at).toBe(shifted.updated_at);
+    expect(balancesByCurrency([{ ...shifted, updated_at: null }, tatra!])[0]?.oldest_updated_at).toBeNull();
+    expect(balancesByCurrency([{ ...shifted, updated_at: 'invalid' }, tatra!])[0]?.oldest_updated_at).toBeNull();
   });
 });
 
@@ -199,8 +269,36 @@ describe('get_bank_balances', () => {
     // assert
     expect(data.accounts).toHaveLength(3);
     expect(data.history.map((h: Json) => h.as_of)).toEqual(['2026-11-01', '2026-11-01', '2026-10-01', '2026-10-01']);
-    expect(data.note).toMatch(/snapshots/);
+    expect(data.note).toContain('updated_at');
+    expect(data.note).toMatch(/not live available balances/);
+    expect(data.accounts.every((a: Json) => a.updated_at === null)).toBe(true);
     expect(data.truncated).toBe(false);
+  });
+
+  it('exposes record dates and update times in both bank balance tools', async () => {
+    const { fetch } = fakeUolFetch();
+    const withRollingBalances: typeof fetch = async (input, init) =>
+      new URL(String(input)).pathname.endsWith('/bank_balances')
+        ? Response.json({ _meta: { pagination: {} }, items: rollingBankBalances })
+        : fetch(input, init);
+    client = await connect(demoConfig(tmpdir()), withRollingBalances);
+
+    const result = await client.callTool({ name: 'get_bank_balances', arguments: { history: true } });
+    expect(result.isError).toBeFalsy();
+    const data = result.structuredContent as Json;
+    const accounts = latestBalances(rollingBankBalances);
+    const totals = balancesByCurrency(accounts);
+    expect(data.accounts).toEqual(accounts);
+    expect(data.by_currency).toEqual(totals);
+    expect(data.history.map((h: Json) => h.updated_at)).toEqual([
+      '2026-11-04T18:15:00+01:00',
+      '2026-11-04T09:05:00+01:00',
+      '2026-11-02T08:00:00+01:00',
+    ]);
+
+    const summary = await client.callTool({ name: 'get_business_snapshot', arguments: {} });
+    expect(summary.isError).toBeFalsy();
+    expect((summary.structuredContent as Json).bank).toEqual(totals);
   });
 });
 

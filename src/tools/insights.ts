@@ -52,19 +52,23 @@ const accountBalance = z.object({
   bank_account_id: z.string(),
   currency: z.string(),
   balance: z.number(),
-  as_of: z.string().describe('Snapshot date — the opening balance on the 1st of that month'),
+  as_of: z.string().describe('Formal opening-balance record date; may be in the future'),
+  updated_at: z.string().nullable().describe('Last update of the UOL record, not a guaranteed bank sync time'),
 });
 
 const currencyBalance = z.object({
   currency: z.string(),
   total: z.number(),
   accounts: z.number(),
-  as_of: z.string(),
-  oldest_snapshot: z.string(),
+  as_of: z.string().describe('Latest formal record date among accounts, not the freshness of the total'),
+  oldest_snapshot: z.string().describe('Earliest formal record date among accounts'),
+  oldest_updated_at: z.string().nullable().describe('Earliest record update among accounts; null if any update time is unknown'),
 });
 
 const BANK_NOTE =
-  'UOL stores monthly opening-balance snapshots (1st of the month), not live balances; always quote the as_of date.';
+  'UOL stores opening-balance records whose dates and update frequency may vary by bank integration. ' +
+  'The formal as_of date may be in the future; quote it separately from updated_at (oldest_updated_at for totals). ' +
+  'Update timestamps indicate record freshness, not a guaranteed bank sync time. These are not live available balances.';
 
 const VAT_NOTE =
   'Closed periods use UOL\'s "DPH" closing document (exact). Open periods are estimated from issued invoices — ' +

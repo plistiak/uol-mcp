@@ -192,13 +192,14 @@ export interface RawInternalDocument {
   items?: RawInternalDocumentItem[];
 }
 
-/** Monthly opening-balance snapshot of one own bank account (not a live balance). */
+/** Opening-balance record of one own bank account (not a live balance). */
 export interface RawBankBalance {
   bank_account_id?: string | null;
   date?: string | null;
   opening_balance?: string | null;
   currency?: Ref<'currency_id'>;
   locked?: boolean | null;
+  updated_at?: string | null;
 }
 
 /**
